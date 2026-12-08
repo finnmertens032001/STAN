@@ -220,8 +220,8 @@
       MAX_SECTOR_LOADS_PER_FRAME: 24,// Cap sector generations per frame for 60fps streaming
       SECTOR_CACHE_LIMIT: 720,       // Max cached sectors before LRU pruning
       STAR_DENSITY_PER_SECTOR: 140,  // Density multiplier inside spiral arms
-      MAX_SECTOR_STARS: 26000,       // Safety vertex cap for batched sector points
-      FAR_GALAXY_STARS: 38000,       // Persistent distant stars across home 58k ly galaxy & satellites
+      MAX_SECTOR_STARS: 22000,       // Safety vertex cap for batched sector points
+      FAR_GALAXY_STARS: 24000,       // Persistent distant stars across home 58k ly galaxy & satellites
       NEARBY_GLOW_SPRITES: 32,       // Pooled glow sprites for brightest nearby stars
       DUST_COUNT: 135,               // Local near-ship ice/dust specks for motion reference
 
@@ -307,7 +307,7 @@
       logarithmicDepthBuffer: true,
     });
     renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.5));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
@@ -2996,52 +2996,10 @@
       return (h ^ (h >>> 16)) >>> 0;
     }
 
-    const COSMIC_CELL_SECTORS = BigInt(Math.round(CONFIG.COSMIC_CELL_LY / CONFIG.SECTOR_SIZE_LY));
-    const HOME_BOUND_SECTORS_XZ = 7500n;
-    const HOME_BOUND_SECTORS_Y = 3800n;
+    const HOME_BOUND_SECTORS_XZ = 6800n;
+    const HOME_BOUND_SECTORS_Y = 3200n;
     const BAR_COS = Math.cos(CONFIG.GALAXY_BAR_YAW);
     const BAR_SIN = Math.sin(CONFIG.GALAXY_BAR_YAW);
-
-    function evalProceduralGalaxyCell(gxBig, gyBig, gzBig, relX, relY, relZ) {
-      if (gxBig === 0n && gyBig === 0n && gzBig === 0n) return 0;
-      const cellSz = CONFIG.COSMIC_CELL_LY;
-      const rng = createRng(hashSectorSeed(gxBig, gyBig, gzBig, 0x47414c));
-      const cx = (0.28 + rng() * 0.44) * cellSz;
-      const cy = (0.28 + rng() * 0.44) * cellSz;
-      const cz = (0.28 + rng() * 0.44) * cellSz;
-      const dx = relX - cx;
-      const dy = relY - cy;
-      const dz = relZ - cz;
-      const d3 = Math.hypot(dx, dy, dz);
-      const galRad = 24000 + rng() * 44000;
-      if (d3 > galRad * 1.15) return 0;
-
-      const yaw = rng() * Math.PI * 2;
-      const pitch = (rng() - 0.5) * 2.2;
-      const cyw = Math.cos(yaw), syw = Math.sin(yaw);
-      const cpi = Math.cos(pitch), spi = Math.sin(pitch);
-      const lx = dx * cyw - dz * syw;
-      const tz = dx * syw + dz * cyw;
-      const ly = dy * cpi - tz * spi;
-      const lz = dy * spi + tz * cpi;
-
-      const rPlane = Math.hypot(lx, lz);
-      const thick = 1100 + rng() * 1400;
-      const coreR = galRad * (0.12 + rng() * 0.08);
-      const arms = 2 + Math.floor(rng() * 4);
-      const isElliptical = rng() < 0.22;
-
-      const edge = 1.0 - THREE.MathUtils.smoothstep(rPlane, galRad * 0.7, galRad * 1.12);
-      const bulge = 2.2 * Math.exp(-Math.pow(d3 / (coreR * 0.75), 1.35));
-      const disc = Math.exp(-rPlane / (galRad * 0.36)) * Math.exp(-Math.abs(ly) / thick) * edge;
-      let armFactor = 0.75;
-      if (!isElliptical) {
-        const theta = Math.atan2(lz, lx);
-        const armAng = arms * (theta - 2.15 * Math.log(Math.max(rPlane, 800) / (galRad * 0.07)));
-        armFactor = 0.32 + 0.68 * Math.pow(0.5 + 0.5 * Math.cos(armAng), 2.0);
-      }
-      return Math.min(3.0, bulge + disc * armFactor);
-    }
 
     function evalSatelliteDensity(xLy, yLy, zLy) {
       let satSum = 0;
@@ -3065,12 +3023,11 @@
     }
 
     function galaxyContribution(xLy, yLy, zLy) {
-      // 1. Home Barred-Spiral Galaxy centered at galactic (0, 0, 0) + 2 dwarf satellites
+      // Home Barred-Spiral Galaxy centered at galactic (0, 0, 0) + 2 dwarf satellites (empty darkness beyond)
       const rHome = Math.hypot(xLy, zLy);
       let homeVal = 0;
-      if (rHome <= CONFIG.GALAXY_RADIUS_LY * 1.18 && Math.abs(yLy) < 14000) {
-        const edgeFalloff = 1.0 - THREE.MathUtils.smoothstep(rHome, CONFIG.GALAXY_RADIUS_LY * 0.72, CONFIG.GALAXY_RADIUS_LY * 1.15);
-        // Rotated triaxial central stellar bar
+      if (rHome <= CONFIG.GALAXY_RADIUS_LY * 1.15 && Math.abs(yLy) < 10000) {
+        const edgeFalloff = 1.0 - THREE.MathUtils.smoothstep(rHome, CONFIG.GALAXY_RADIUS_LY * 0.72, CONFIG.GALAXY_RADIUS_LY * 1.12);
         const bx = xLy * BAR_COS + zLy * BAR_SIN;
         const bz = -xLy * BAR_SIN + zLy * BAR_COS;
         const barMetric = Math.hypot(bx / CONFIG.GALAXY_BAR_LEN_LY, yLy / 1900, bz / 3100);
@@ -3089,14 +3046,7 @@
         homeVal = Math.min(3.4, Math.max(bulge, bar) + disc * armFactor);
       }
       const satVal = evalSatelliteDensity(xLy, yLy, zLy);
-      if (homeVal + satVal > 0.01) return Math.min(3.4, homeVal + satVal);
-
-      // 2. Infinite procedural galaxies in 180,000 ly supercells
-      const cellSz = CONFIG.COSMIC_CELL_LY;
-      const gx = Math.floor(xLy / cellSz);
-      const gy = Math.floor(yLy / cellSz);
-      const gz = Math.floor(zLy / cellSz);
-      return evalProceduralGalaxyCell(BigInt(gx), BigInt(gy), BigInt(gz), xLy - gx * cellSz, yLy - gy * cellSz, zLy - gz * cellSz);
+      return Math.min(3.4, homeVal + satVal);
     }
 
     function galaxyContributionSec(sxBig, syBig, szBig) {
@@ -3107,45 +3057,20 @@
           (Number(szBig) + 0.5) * CONFIG.SECTOR_SIZE_LY
         );
       }
-      const gxBig = floorDivBig(sxBig, COSMIC_CELL_SECTORS);
-      const gyBig = floorDivBig(syBig, COSMIC_CELL_SECTORS);
-      const gzBig = floorDivBig(szBig, COSMIC_CELL_SECTORS);
-      const relX = (Number(sxBig - gxBig * COSMIC_CELL_SECTORS) + 0.5) * CONFIG.SECTOR_SIZE_LY;
-      const relY = (Number(syBig - gyBig * COSMIC_CELL_SECTORS) + 0.5) * CONFIG.SECTOR_SIZE_LY;
-      const relZ = (Number(szBig - gzBig * COSMIC_CELL_SECTORS) + 0.5) * CONFIG.SECTOR_SIZE_LY;
-      return evalProceduralGalaxyCell(gxBig, gyBig, gzBig, relX, relY, relZ);
-    }
-
-    function filamentBaseline(xLy, yLy, zLy) {
-      const fx = xLy * 0.000017;
-      const fy = yLy * 0.000017;
-      const fz = zLy * 0.000017;
-      const wave = 0.5 + 0.5 * (
-        Math.sin(fx * 1.13 + Math.cos(fy * 0.87 + fz * 0.61)) *
-        Math.cos(fz * 1.07 - Math.sin(fx * 0.73 - fy * 0.91))
-      );
-      return 0.24 + 0.34 * wave;
+      return 0;
     }
 
     function galaxyDensity(xLy, yLy, zLy) {
-      const gal = galaxyContribution(xLy, yLy, zLy);
-      const filament = filamentBaseline(xLy, yLy, zLy);
-      return Math.min(3.4, Math.max(filament, gal + filament * 0.35));
+      return galaxyContribution(xLy, yLy, zLy);
     }
 
     function galaxyDensitySec(sxBig, syBig, szBig) {
-      const gal = galaxyContributionSec(sxBig, syBig, szBig);
-      // Use deterministic BigInt modulo phase so cosmic filament web remains seamless at arbitrary 10^250 ly scales
-      const wx = Number(((sxBig % 360000n) + 360000n) % 360000n) * CONFIG.SECTOR_SIZE_LY;
-      const wy = Number(((syBig % 360000n) + 360000n) % 360000n) * CONFIG.SECTOR_SIZE_LY;
-      const wz = Number(((szBig % 360000n) + 360000n) % 360000n) * CONFIG.SECTOR_SIZE_LY;
-      const filament = filamentBaseline(wx, wy, wz);
-      return Math.min(3.4, Math.max(filament, gal + filament * 0.35));
+      return galaxyContributionSec(sxBig, syBig, szBig);
     }
 
     function localGalaxyBandFactorSec(sxBig, syBig, szBig) {
       const gal = galaxyContributionSec(sxBig, syBig, szBig);
-      return THREE.MathUtils.clamp(gal / 0.55, 0.06, 1.0);
+      return THREE.MathUtils.clamp(gal / 0.55, 0.0, 1.0);
     }
 
     // Sample spectral class across full stellar size spectrum (White Dwarfs -> Hypergiants)
@@ -3361,72 +3286,46 @@
         return mix(s0, s1, fz);
       }
 
-      float evalGalacticDustDensity(vec3 p) {
-        float r = length(p.xz);
-        if (r > 58000.0 || abs(p.y) > 3600.0) return 0.0;
-
-        float barCos = ${Math.cos(CONFIG.GALAXY_BAR_YAW).toFixed(6)};
-        float barSin = ${Math.sin(CONFIG.GALAXY_BAR_YAW).toFixed(6)};
-        float bx = p.x * barCos + p.z * barSin;
-        float bz = -p.x * barSin + p.z * barCos;
-        float thetaBar = atan(bz, bx);
-        float armPhase = thetaBar - ${CONFIG.GALAXY_ARM_WIND.toFixed(4)} * log(max(r, 8200.0) / 9200.0);
-
-        // Multi-scale 3D dust structure: ~18k ly clouds, ~5.5k ly lanes, ~2.6k ly filaments, ~1k ly ragged tendrils
-        vec4 nCoarse = sampleGalNoise3D(p * vec3(0.000042, 0.00024, 0.000042) + vec3(0.17, 0.41, 0.73));
-        vec4 nFine   = sampleGalNoise3D(p * vec3(0.000145, 0.00068, 0.000145) + vec3(nCoarse.r * 0.16, nCoarse.b * 0.10, nCoarse.g * 0.16));
-        vec4 nMicro  = sampleGalNoise3D(p * vec3(0.00038,  0.0014,  0.00038)  + vec3(nFine.g * 0.12, nFine.r * 0.08, nFine.b * 0.12));
-        vec4 nDetail = sampleGalNoise3D(p * vec3(0.00095,  0.0034,  0.00095)  + vec3(nMicro.b * 0.14, nFine.r * 0.08, nMicro.r * 0.14));
-
-        // Corrugated midplane warp + C1 smooth vertical profile (eliminates sharp y=0 crease)
-        float yWarped = p.y - 210.0 * (nCoarse.r - 0.5) - 95.0 * (nFine.b - 0.5) - 60.0 * sin(thetaBar * 2.0 + r * 0.00014);
-        float absY = sqrt(yWarped * yWarped + 52.0 * 52.0) - 52.0;
-        float dustScaleH = mix(220.0, 400.0, smoothstep(5000.0, 48000.0, r));
-        float planeCore = exp(-absY / dustScaleH);
-
-        // Off-plane filamentary dark tendrils arching ±10 deg out of the galactic band
-        float absYRaw = sqrt(p.y * p.y + 80.0 * 80.0) - 80.0;
-        float tendrilMask = smoothstep(0.38, 0.80, nFine.b) * smoothstep(0.34, 0.78, nCoarse.g) * smoothstep(0.28, 0.76, nMicro.g * 0.6 + nDetail.g * 0.4);
-        float tendrilEnv = exp(-absYRaw / 920.0) * tendrilMask;
-
-        // Strong concave dark dust lanes inside spiral arms + inner nuclear dust ring
-        float lanePhase = 2.0 * (armPhase + 0.36);
-        float spurLanePhase = 2.0 * (armPhase - 0.34);
-        float mainArmDust = pow(max(0.5 + 0.5 * cos(lanePhase), 1e-5), 2.1) * smoothstep(5000.0, 11500.0, r);
-        float spurArmDust = pow(max(0.5 + 0.5 * cos(spurLanePhase), 1e-5), 2.6) * smoothstep(10500.0, 21000.0, r) * 0.62;
-        float nuclearRing = exp(-pow((r - 3900.0) / 3100.0, 2.0));
-        float armMod = max(mainArmDust, max(spurArmDust, nuclearRing * 0.92));
-
-        float radialEdge = (1.0 - smoothstep(34000.0, 56000.0, r)) * smoothstep(350.0, 2200.0, r);
-        float radialEnv = (0.18 + 0.98 * armMod) * radialEdge;
-
-        // High-contrast jagged clumping: crystal-clear gaps reveal bright golden bulge while dense knots carve dark Gaia rifts
-        float riftFactor = smoothstep(0.28, 0.80, nFine.g * 0.42 + nMicro.g * 0.34 + nDetail.g * 0.24);
-        float cloudPatch = smoothstep(0.26, 0.82, nCoarse.g * 0.56 + nCoarse.r * 0.24 + nDetail.b * 0.20);
-        float clump = mix(0.02, 2.35, pow(max(riftFactor * (0.35 + 0.65 * cloudPatch), 1e-4), 1.35));
-        float dust = (planeCore * 1.32 + tendrilEnv * 1.05) * radialEnv * clump;
-        return max(dust, 0.0);
+      vec4 sampleGalNoiseFast(vec3 p) {
+        vec3 q = fract(p);
+        float z0 = mod(floor(q.z * 64.0 + 0.5), 64.0);
+        vec2 inTile = (q.xy * 64.0 + 1.5) / 66.0;
+        vec2 t0 = vec2(mod(z0, 8.0), floor(z0 / 8.0));
+        return texture2D(uGalNoiseAtlas, (t0 + inTile) * 0.125);
       }
 
-      vec3 evalStarDustExtinction(vec3 ro, vec3 starPos, float maxDistLy) {
+      vec3 evalFastStarDustExtinction(vec3 ro, vec3 starPos, float maxDistLy) {
+        if (abs(ro.y) > 3600.0 && abs(starPos.y) > 3600.0 && (ro.y * starPos.y) > 0.0) {
+          return vec3(1.0);
+        }
         vec3 delta = starPos - ro;
         float distLy = length(delta);
         if (distLy < 1.0) return vec3(1.0);
         vec3 rd = delta / distLy;
 
         float traceLen = min(distLy, maxDistLy);
-        if (abs(ro.y) > 3800.0 && abs(starPos.y) > 3800.0 && (ro.y * starPos.y) > 0.0) {
-          return vec3(1.0);
-        }
         float tau = 0.0;
-        const int DUST_STEPS = 8;
-        float stepLy = traceLen / float(DUST_STEPS);
-        for (int i = 0; i < DUST_STEPS; i++) {
+        const int FAST_STEPS = 4;
+        float stepLy = traceLen / float(FAST_STEPS);
+        float barCos = ${Math.cos(CONFIG.GALAXY_BAR_YAW).toFixed(6)};
+        float barSin = ${Math.sin(CONFIG.GALAXY_BAR_YAW).toFixed(6)};
+        for (int i = 0; i < FAST_STEPS; i++) {
           float t = (float(i) + 0.5) * stepLy;
           vec3 p = ro + rd * t;
-          tau += evalGalacticDustDensity(p) * (stepLy * 0.000195);
+          float r = length(p.xz);
+          if (r > 58000.0 || abs(p.y) > 3400.0) continue;
+          float bx = p.x * barCos + p.z * barSin;
+          float bz = -p.x * barSin + p.z * barCos;
+          float thetaBar = atan(bz, bx);
+          float armPhase = thetaBar - ${CONFIG.GALAXY_ARM_WIND.toFixed(4)} * log(max(r, 8200.0) / 9200.0);
+          vec4 nFast = sampleGalNoiseFast(p * vec3(0.000145, 0.00068, 0.000145) + vec3(0.17, 0.41, 0.73));
+          float absY = sqrt(p.y * p.y + 52.0 * 52.0) - 52.0;
+          float planeCore = exp(-absY / mix(220.0, 400.0, smoothstep(5000.0, 48000.0, r)));
+          float armDust = pow(max(0.5 + 0.5 * cos(2.0 * (armPhase + 0.36)), 1e-5), 2.1) * smoothstep(5000.0, 11500.0, r);
+          float clump = mix(0.04, 2.10, smoothstep(0.26, 0.82, nFast.g));
+          float radialEdge = (1.0 - smoothstep(34000.0, 56000.0, r)) * smoothstep(350.0, 2200.0, r);
+          tau += planeCore * (0.18 + 0.98 * armDust) * radialEdge * clump * (stepLy * 0.000195);
         }
-        // Physical wavelength-dependent interstellar extinction: absorbs blue strongest, reddening light warm amber
         return exp(-tau * vec3(0.68, 1.00, 1.46));
       }
     `;
@@ -3471,7 +3370,9 @@
         ${GLSL_GALAXY_DUST_LIB}
 
         float ignDither(vec2 p) {
-          return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+          vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+          p3 += dot(p3, p3.yzx + 33.33);
+          return fract((p3.x + p3.y) * p3.z);
         }
 
         bool intersectEllipsoid(vec3 ro, vec3 rd, vec3 invAxes, out float t0, out float t1) {
@@ -3513,28 +3414,33 @@
           return vec3(v.x * cy - v.z * sy, v.y, v.x * sy + v.z * cy);
         }
 
-        void evalHomeStellarEmission(vec3 p, out vec3 emitCol, out float emitDens) {
+        void evalGalaxyStep(vec3 p, out vec3 emitCol, out float emitDens, out float dustRho) {
           float r = length(p.xz);
           if (r > 58000.0) {
             emitCol = vec3(0.0);
             emitDens = 0.0;
+            dustRho = 0.0;
             return;
           }
-          float edge = 1.0 - smoothstep(32000.0, 56500.0, r);
           float barCos = ${Math.cos(CONFIG.GALAXY_BAR_YAW).toFixed(6)};
           float barSin = ${Math.sin(CONFIG.GALAXY_BAR_YAW).toFixed(6)};
           float bx = p.x * barCos + p.z * barSin;
           float bz = -p.x * barSin + p.z * barCos;
+          float thetaBar = atan(bz, bx);
+          float armPhase = thetaBar - ${CONFIG.GALAXY_ARM_WIND.toFixed(4)} * log(max(r, 8200.0) / 9200.0);
 
-          // Triaxial central bar + luminous oblate golden bulge (C1 smooth vertically)
+          // Shared 5-fetch 3D noise for both stellar granulation & multi-scale dark molecular dust
+          vec4 nCoarse = sampleGalNoise3D(p * vec3(0.000042, 0.00024, 0.000042) + vec3(0.17, 0.41, 0.73));
+          vec4 nFine   = sampleGalNoise3D(p * vec3(0.000145, 0.00068, 0.000145) + vec3(nCoarse.r * 0.16, nCoarse.b * 0.10, nCoarse.g * 0.16));
+          vec4 nDetail = sampleGalNoiseFast(p * vec3(0.00072,  0.0026,  0.00072)  + vec3(nFine.g * 0.12, nFine.r * 0.08, nFine.b * 0.12));
+
+          // 1. Stellar emission (triaxial bar + oblate golden bulge + spiral arms)
+          float edge = 1.0 - smoothstep(32000.0, 56500.0, r);
           float barMetric = max(length(vec3(bx / ${CONFIG.GALAXY_BAR_LEN_LY.toFixed(1)}, p.y / 1650.0, bz / 2700.0)), 1e-4);
           float bar = 3.95 * exp(-pow(barMetric * 1.38, 1.52));
           float bulgeMetric = max(length(vec3(p.x / 6800.0, p.y / 2850.0, p.z / 6800.0)), 1e-4);
           float bulge = 6.80 * exp(-pow(bulgeMetric * 1.42, 1.30));
 
-          // Spiral arms & spurs with vertical scale height matched to disc stars
-          float thetaBar = atan(bz, bx);
-          float armPhase = thetaBar - ${CONFIG.GALAXY_ARM_WIND.toFixed(4)} * log(max(r, 8200.0) / 9200.0);
           float armBlend = smoothstep(6200.0, 12000.0, r);
           float mainArms = pow(max(0.5 + 0.5 * cos(2.0 * armPhase), 1e-5), 2.55);
           float spurArms = pow(max(0.5 + 0.5 * cos(2.0 * (armPhase - 0.68)), 1e-5), 3.1) * smoothstep(10500.0, 21000.0, r);
@@ -3544,20 +3450,41 @@
           float scaleH = 1080.0 * mix(0.42, 1.0, min(1.0, r / 20000.0));
           float disc = exp(-r / 19200.0) * exp(-smoothAbsY / scaleH) * edge;
 
-          // Multi-scale stellar cloud granulation for realistic unresolved Gaia star clouds
-          vec4 nClump = sampleGalNoise3D(p * vec3(0.000065, 0.00034, 0.000065) + vec3(0.41, 0.13, 0.67));
-          vec4 nGran  = sampleGalNoise3D(p * vec3(0.00024,  0.00090, 0.00024)  + vec3(0.19, 0.77, 0.31));
-          float starCloud = mix(0.48, 1.55, nClump.a) * mix(0.68, 1.32, nGran.a);
-
+          float starCloud = mix(0.50, 1.52, nFine.a) * mix(0.70, 1.30, nDetail.a);
           float coreWeight = max(bulge, bar);
           float discWeight = disc * armFactor * starCloud * 2.45;
 
           vec3 colCore = mix(vec3(0.97, 0.70, 0.44), vec3(1.00, 0.94, 0.82), smoothstep(0.35, 2.6, bulge));
           vec3 colDisc = mix(vec3(0.46, 0.60, 0.86), vec3(0.72, 0.85, 1.00), mainArms);
           colDisc = mix(colDisc, vec3(0.96, 0.78, 0.56), smoothstep(26000.0, 8500.0, r) * 0.64);
-
           emitCol = colCore * coreWeight + colDisc * discWeight;
           emitDens = coreWeight + discWeight;
+
+          // 2. Interstellar dark molecular dust clouds & tendrils
+          if (abs(p.y) > 3500.0) {
+            dustRho = 0.0;
+            return;
+          }
+          float yWarped = p.y - 210.0 * (nCoarse.r - 0.5) - 95.0 * (nFine.b - 0.5) - 60.0 * sin(thetaBar * 2.0 + r * 0.00014);
+          float absY = sqrt(yWarped * yWarped + 52.0 * 52.0) - 52.0;
+          float dustScaleH = mix(220.0, 400.0, smoothstep(5000.0, 48000.0, r));
+          float planeCore = exp(-absY / dustScaleH);
+
+          float absYRaw = sqrt(p.y * p.y + 80.0 * 80.0) - 80.0;
+          float tendrilMask = smoothstep(0.38, 0.80, nFine.b) * smoothstep(0.34, 0.78, nCoarse.g) * smoothstep(0.28, 0.76, nDetail.g);
+          float tendrilEnv = exp(-absYRaw / 920.0) * tendrilMask;
+
+          float mainArmDust = pow(max(0.5 + 0.5 * cos(2.0 * (armPhase + 0.36)), 1e-5), 2.1) * smoothstep(5000.0, 11500.0, r);
+          float spurArmDust = pow(max(0.5 + 0.5 * cos(2.0 * (armPhase - 0.34)), 1e-5), 2.6) * smoothstep(10500.0, 21000.0, r) * 0.62;
+          float nuclearRing = exp(-pow((r - 3900.0) / 3100.0, 2.0));
+          float armMod = max(mainArmDust, max(spurArmDust, nuclearRing * 0.92));
+
+          float radialEdge = (1.0 - smoothstep(34000.0, 56000.0, r)) * smoothstep(350.0, 2200.0, r);
+          float radialEnv = (0.18 + 0.98 * armMod) * radialEdge;
+          float riftFactor = smoothstep(0.28, 0.80, nFine.g * 0.52 + nDetail.g * 0.48);
+          float cloudPatch = smoothstep(0.26, 0.82, nCoarse.g * 0.58 + nCoarse.r * 0.22 + nDetail.b * 0.20);
+          float clump = mix(0.02, 2.35, pow(max(riftFactor * (0.35 + 0.65 * cloudPatch), 1e-4), 1.35));
+          dustRho = max((planeCore * 1.32 + tendrilEnv * 1.05) * radialEnv * clump, 0.0);
         }
 
         void marchSegment(
@@ -3568,8 +3495,8 @@
           float pathLen = segB - segA;
           float prevT = segA;
           float fSteps = float(steps);
-          float softJit = 0.5 + (jit - 0.5) * 0.45;
-          for (int i = 0; i < 44; i++) {
+          float softJit = 0.5 + (jit - 0.5) * 0.14;
+          for (int i = 0; i < 24; i++) {
             if (i >= steps) break;
             float u = (float(i) + softJit) / fSteps;
             float uNext = float(i + 1) / fSteps;
@@ -3583,10 +3510,9 @@
             vec3 p = ro + rd * t;
             vec3 emitCol;
             float emitDens;
-            evalHomeStellarEmission(p, emitCol, emitDens);
+            float dustRho;
+            evalGalaxyStep(p, emitCol, emitDens, dustRho);
 
-            float dustRho = evalGalacticDustDensity(p);
-            // Dense molecular cores stay dark silhouettes while clear gaps let golden bulge blaze
             emitCol *= mix(1.0, 0.42, smoothstep(0.75, 2.10, dustRho));
             vec3 tauStep = vec3(0.68, 1.00, 1.46) * (dustRho * ds * 0.000195);
             vec3 stepTrans = exp(-tauStep);
@@ -3616,15 +3542,15 @@
           vec3 invAx = 1.0 / (axes * rad * 1.25);
           if (!intersectEllipsoid(roL, rdL, invAx, t0, t1)) return;
 
-          const int SAT_STEPS = 8;
+          const int SAT_STEPS = 5;
           float dt = (t1 - t0) / float(SAT_STEPS);
-          float softJit = 0.5 + (jit - 0.5) * 0.45;
+          float softJit = 0.5 + (jit - 0.5) * 0.12;
           for (int i = 0; i < SAT_STEPS; i++) {
             float t = t0 + (float(i) + softJit) * dt;
             vec3 p = roL + rdL * t;
             float q = max(length(p / (axes * rad)), 1e-4);
             float base = strength * exp(-pow(q * 2.0, 1.45));
-            vec4 n = sampleGalNoise3D(p * 0.00022 + vec3(0.31, 0.52, 0.19));
+            vec4 n = sampleGalNoiseFast(p * 0.00022 + vec3(0.31, 0.52, 0.19));
             float knots = mix(0.45, 1.55, n.a) * mix(0.7, 1.2, n.r);
             float dust = exp(-q * 2.4) * smoothstep(0.54, 0.90, n.g) * 0.42;
             vec3 emit = mix(armTint, coreTint, exp(-q * 2.5)) * base * knots;
@@ -3641,7 +3567,7 @@
             uCamRightGal * (vNdc.x * uAspect * uTanHalfFov) +
             uCamUpGal * (vNdc.y * uTanHalfFov)
           );
-          vec3 baseSky = vec3(0.003, 0.004, 0.008);
+          vec3 baseSky = vec3(0.0);
           if (uGalDomeFade <= 0.004) {
             gl_FragColor = vec4(baseSky, 1.0);
             return;
@@ -3662,11 +3588,11 @@
             bool insideDisc = (abs(uShipPosLy.y) <= 3200.0 && length(uShipPosLy.xz) <= 58000.0);
 
             if (s1 > s0 + 1.0) {
-              marchSegment(uShipPosLy, rd, t0, s0, 4, false, jit, accumCol, trans);
-              marchSegment(uShipPosLy, rd, s0, s1, ${isSoftwareGl ? 30 : 42}, insideDisc, jit, accumCol, trans);
-              marchSegment(uShipPosLy, rd, s1, t1, 4, false, jit, accumCol, trans);
+              marchSegment(uShipPosLy, rd, t0, s0, 2, false, jit, accumCol, trans);
+              marchSegment(uShipPosLy, rd, s0, s1, ${isSoftwareGl ? 16 : 22}, insideDisc, jit, accumCol, trans);
+              marchSegment(uShipPosLy, rd, s1, t1, 2, false, jit, accumCol, trans);
             } else {
-              marchSegment(uShipPosLy, rd, t0, t1, 10, false, jit, accumCol, trans);
+              marchSegment(uShipPosLy, rd, t0, t1, 6, false, jit, accumCol, trans);
             }
           }
 
@@ -3690,12 +3616,56 @@
 
           // Soft filmic compression keeping warm bulge luminous & dark dust rifts deep
           vec3 galCol = accumCol / (vec3(1.0) + accumCol * 0.76);
-          galCol = mix(baseSky, max(baseSky, galCol), uGalDomeFade);
+          galCol = mix(baseSky, galCol, uGalDomeFade);
           gl_FragColor = vec4(galCol, 1.0);
         }
       `,
     });
-    const milkyWayDome = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), milkyWayMat);
+    const milkyWayScene = new THREE.Scene();
+    const milkyWayCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    const milkyWayRenderQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), milkyWayMat);
+    milkyWayRenderQuad.frustumCulled = false;
+    milkyWayScene.add(milkyWayRenderQuad);
+
+    const canHalfFloatRT = Boolean(
+      renderer.extensions.has('EXT_color_buffer_half_float') ||
+      renderer.extensions.has('EXT_color_buffer_float')
+    );
+    const mwResScale = isSoftwareGl ? 0.52 : 0.62;
+    const milkyWayRT = new THREE.WebGLRenderTarget(
+      Math.max(160, Math.round(window.innerWidth * mwResScale)),
+      Math.max(90, Math.round(window.innerHeight * mwResScale)),
+      {
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+        type: canHalfFloatRT ? THREE.HalfFloatType : THREE.UnsignedByteType,
+        depthBuffer: false,
+        stencilBuffer: false,
+      }
+    );
+    const milkyWayBlitMat = new THREE.ShaderMaterial({
+      transparent: false,
+      depthTest: false,
+      depthWrite: false,
+      uniforms: {
+        uTex: { value: milkyWayRT.texture },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = vec4(position.xy, 0.999999, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D uTex;
+        varying vec2 vUv;
+        void main() {
+          gl_FragColor = texture2D(uTex, vUv);
+        }
+      `,
+    });
+    const milkyWayDome = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), milkyWayBlitMat);
     milkyWayDome.renderOrder = -10;
     milkyWayDome.frustumCulled = false;
     scene.add(milkyWayDome);
@@ -3764,13 +3734,13 @@
     while (fIdx < mainStarTarget && farAttempts < mainStarTarget * 34) {
       farAttempts++;
       const angle = farRng() * Math.PI * 2;
-      const rad = Math.pow(farRng(), 1.10) * CONFIG.GALAXY_RADIUS_LY;
+      const rad = Math.pow(farRng(), 1.30) * CONFIG.GALAXY_RADIUS_LY;
       const xLy = Math.cos(angle) * rad;
       const zLy = Math.sin(angle) * rad;
       const ySpan = rad < 11000 ? 1.10 : 0.72;
       const yLy = (farRng() + farRng() - 1.0) * CONFIG.GALAXY_THICKNESS_LY * ySpan;
       const rho = galaxyDensity(xLy, yLy, zLy);
-      if (farRng() * 1.95 > rho) continue;
+      if (rho <= 0.015 || farRng() * 1.95 > rho) continue;
 
       farPositionsLy[fIdx * 3] = xLy;
       farPositionsLy[fIdx * 3 + 1] = yLy;
@@ -3857,12 +3827,22 @@
           float distLy = length(relLy);
           float sectorFade = smoothstep(uMinSectorLy * 0.85, uMinSectorLy * 1.25, distLy);
           float flux = max(aLum / max(distLy * distLy, 1.0), 1e-12);
-          float bright = clamp(pow(flux, 0.30) * 0.54, 0.05, 0.98);
+          float bright = clamp(pow(flux, 0.30) * 0.56, 0.05, 0.98);
 
-          vec3 dustExt = evalStarDustExtinction(uShipPosLy, aStarPos, 78000.0);
+          float alphaBase = sectorFade * smoothstep(0.015, 0.18, bright) * uGalFade;
+          if (alphaBase < 0.004) {
+            vAlpha = 0.0;
+            vColor = vec3(0.0);
+            vUv = vec2(2.0);
+            vAspect = 1.0;
+            vEnergy = 0.0;
+            gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+            return;
+          }
+
+          vec3 dustExt = evalFastStarDustExtinction(uShipPosLy, aStarPos, 78000.0);
           float dustAtten = clamp(dot(dustExt, vec3(0.32, 0.48, 0.20)), 0.0, 1.0);
-          float alphaVal = sectorFade * smoothstep(0.015, 0.18, bright) * uGalFade * dustAtten;
-
+          float alphaVal = alphaBase * dustAtten;
           if (alphaVal < 0.004) {
             vAlpha = 0.0;
             vColor = vec3(0.0);
@@ -3979,6 +3959,19 @@
 
       const sSize = CONFIG.SECTOR_SIZE_LY;
       const rho = galaxyDensitySec(sx, sy, sz);
+      if (rho <= 0.004) {
+        const emptySector = {
+          key, sx, sy, sz, count: 0,
+          localLy: new Float32Array(0),
+          colors: new Float32Array(0),
+          lumSolar: new Float32Array(0),
+          radiiKm: new Float32Array(0),
+          tempsK: new Float32Array(0),
+          classCodes: [],
+        };
+        sectorCache.set(key, emptySector);
+        return emptySector;
+      }
       const rng = createRng(hashSectorSeed(sx, sy, sz));
 
       const rawCount = rho * CONFIG.STAR_DENSITY_PER_SECTOR;
@@ -5205,32 +5198,50 @@
           cache.set(key, c);
           return c;
         }
-        const rng = createRng(hashSectorSeed(gxBig, gyBig, gzBig, salt));
-        let count;
-        if (useGalaxyDensity) {
-          const midSec = sectorsPerCell >> 1n;
-          const rho = galaxyDensitySec(gxBig * sectorsPerCell + midSec, gyBig * sectorsPerCell + midSec, gzBig * sectorsPerCell + midSec);
-          const raw = THREE.MathUtils.lerp(minPerCell, maxPerCell, THREE.MathUtils.clamp(rho / 2.6, 0, 1));
-          count = Math.floor(raw) + (rng() < (raw % 1) ? 1 : 0);
-        } else {
-          const raw = minPerCell + rng() * (maxPerCell - minPerCell);
-          count = Math.floor(raw) + (rng() < (raw % 1) ? 1 : 0);
+        const cellCenterX = (Number(gxBig) + 0.5) * cellSizeLy;
+        const cellCenterY = (Number(gyBig) + 0.5) * cellSizeLy;
+        const cellCenterZ = (Number(gzBig) + 0.5) * cellSizeLy;
+        if (Math.abs(cellCenterX) > 68000 || Math.abs(cellCenterZ) > 68000 || Math.abs(cellCenterY) > 32000) {
+          const emptyCell = {
+            key, gx: gxBig, gy: gyBig, gz: gzBig, count: 0,
+            localCells: new Float32Array(0), colors: new Float32Array(0), lums: new Float32Array(0),
+          };
+          cache.set(key, emptyCell);
+          return emptyCell;
         }
 
-        const localCells = new Float32Array(count * 3);
-        const colors = new Float32Array(count * 3);
-        const lums = new Float32Array(count);
-        for (let i = 0; i < count; i++) {
-          localCells[i * 3] = rng() - 0.5;
-          localCells[i * 3 + 1] = rng() - 0.5;
-          localCells[i * 3 + 2] = rng() - 0.5;
+        const rng = createRng(hashSectorSeed(gxBig, gyBig, gzBig, salt));
+        const midSec = sectorsPerCell >> 1n;
+        const rho = useGalaxyDensity
+          ? galaxyDensitySec(gxBig * sectorsPerCell + midSec, gyBig * sectorsPerCell + midSec, gzBig * sectorsPerCell + midSec)
+          : 1.0;
+        const raw = THREE.MathUtils.lerp(minPerCell, maxPerCell, THREE.MathUtils.clamp(rho / 2.2, 0, 1));
+        const targetCount = Math.floor(raw) + (rng() < (raw % 1) ? 1 : 0);
+
+        const tmpPos = [];
+        const tmpCol = [];
+        const tmpLum = [];
+        for (let i = 0; i < targetCount; i++) {
+          const lx = rng() - 0.5;
+          const ly = rng() - 0.5;
+          const lz = rng() - 0.5;
           const sp = sampleSpectralStar(rng);
-          colors[i * 3] = sp.rgb[0];
-          colors[i * 3 + 1] = sp.rgb[1];
-          colors[i * 3 + 2] = sp.rgb[2];
-          lums[i] = 0.30 + Math.pow(rng(), 2.0) * 3.2;
+          const lum = 0.30 + Math.pow(rng(), 2.0) * 3.2;
+          const wx = cellCenterX + lx * cellSizeLy;
+          const wy = cellCenterY + ly * cellSizeLy;
+          const wz = cellCenterZ + lz * cellSizeLy;
+          if (galaxyContribution(wx, wy, wz) <= 0.015) continue;
+          tmpPos.push(lx, ly, lz);
+          tmpCol.push(sp.rgb[0], sp.rgb[1], sp.rgb[2]);
+          tmpLum.push(lum);
         }
-        const cell = { key, gx: gxBig, gy: gyBig, gz: gzBig, count, localCells, colors, lums };
+        const count = tmpLum.length;
+        const cell = {
+          key, gx: gxBig, gy: gyBig, gz: gzBig, count,
+          localCells: new Float32Array(tmpPos),
+          colors: new Float32Array(tmpCol),
+          lums: new Float32Array(tmpLum),
+        };
         cache.set(key, cell);
         return cell;
       }
@@ -5240,8 +5251,10 @@
         mat,
         update(originSec, shipRelLyX, shipRelLyY, shipRelLyZ, speedLyS, blurAngRad, curPxToRad, fwdVec) {
           const velFade = 1.0 - THREE.MathUtils.smoothstep(speedLyS, rVis / 0.16, rVis / 0.045);
-          mesh.visible = velFade > 0.005;
-          if (!mesh.visible) return;
+          if (velFade <= 0.005) {
+            mesh.visible = false;
+            return;
+          }
 
           const relSecFloatX = shipRelLyX / CONFIG.SECTOR_SIZE_LY;
           const relSecFloatY = shipRelLyY / CONFIG.SECTOR_SIZE_LY;
@@ -5304,6 +5317,7 @@
             0.5 - remY / sectorsPerCellNum,
             0.5 - remZ / sectorsPerCellNum
           );
+          mesh.visible = velFade > 0.005 && geom.instanceCount > 0;
           mat.uniforms.uVelFade.value = velFade;
           mat.uniforms.uShipFwdGal.value.copy(fwdVec);
           mat.uniforms.uBlurAng.value = blurAngRad;
@@ -5313,80 +5327,20 @@
     }
 
     const cosmicTiers = [
-      // Tier 1: 800 ly regional supergiants & starfields (26 .. 2,650 ly)
+      // Regional stars strictly inside the home galaxy & its dwarf satellites (0 stars outside)
       createCosmicTier({
         cellSizeLy: 800,
         loadRadius: 3,
-        maxInstances: 10000,
-        minPerCell: 8,
-        maxPerCell: 36,
+        maxInstances: 4500,
+        minPerCell: 0,
+        maxPerCell: 26,
         useGalaxyDensity: true,
         fadeInStartLy: 26,
         fadeInEndLy: 42,
         fadeOutStartLy: 2000,
         fadeOutEndLy: 2650,
-        brightBoost: 0.68,
+        brightBoost: 0.66,
         salt: 101,
-      }),
-      // Tier 2: 50,000 ly galactic clusters & neighboring galaxies (1,850 .. 165,000 ly)
-      createCosmicTier({
-        cellSizeLy: 50000,
-        loadRadius: 3,
-        maxInstances: 8500,
-        minPerCell: 12,
-        maxPerCell: 26,
-        useGalaxyDensity: false,
-        fadeInStartLy: 1850,
-        fadeInEndLy: 2650,
-        fadeOutStartLy: 125000,
-        fadeOutEndLy: 165000,
-        brightBoost: 0.72,
-        salt: 202,
-      }),
-      // Tier 3: 4,000,000 ly extragalactic superclusters (115k .. 13.5M ly)
-      createCosmicTier({
-        cellSizeLy: 4000000,
-        loadRadius: 3,
-        maxInstances: 8500,
-        minPerCell: 14,
-        maxPerCell: 26,
-        useGalaxyDensity: false,
-        fadeInStartLy: 115000,
-        fadeInEndLy: 165000,
-        fadeOutStartLy: 10000000,
-        fadeOutEndLy: 13500000,
-        brightBoost: 0.76,
-        salt: 303,
-      }),
-      // Tier 4: 200,000,000 ly Mpc-scale deep galaxies (9.5M .. 680M ly / ~210 Mpc)
-      createCosmicTier({
-        cellSizeLy: 200000000,
-        loadRadius: 3,
-        maxInstances: 8500,
-        minPerCell: 16,
-        maxPerCell: 26,
-        useGalaxyDensity: false,
-        fadeInStartLy: 9500000,
-        fadeInEndLy: 13500000,
-        fadeOutStartLy: 520000000,
-        fadeOutEndLy: 680000000,
-        brightBoost: 0.80,
-        salt: 404,
-      }),
-      // Tier 5: 12,000,000,000 ly Gpc-scale cosmic horizon beacons (480M .. 41B ly)
-      createCosmicTier({
-        cellSizeLy: 12000000000,
-        loadRadius: 3,
-        maxInstances: 8500,
-        minPerCell: 16,
-        maxPerCell: 26,
-        useGalaxyDensity: false,
-        fadeInStartLy: 480000000,
-        fadeInEndLy: 680000000,
-        fadeOutStartLy: 31000000000,
-        fadeOutEndLy: 41000000000,
-        brightBoost: 0.84,
-        salt: 505,
       }),
     ];
 
@@ -6245,7 +6199,7 @@
       const rescanWindow = (typeof state !== 'undefined' && state.hyperdrive)
         ? 0.45
         : CONFIG.CATALOG_RESCAN_SEC;
-      if (!force && secKey === lastCatalogSectorKey && age < rescanWindow && starCatalog.length > 0) {
+      if (!force && secKey === lastCatalogSectorKey && age < rescanWindow) {
         return;
       }
       lastCatalogSectorKey = secKey;
@@ -6543,11 +6497,10 @@
       const shipLyX = 28500;
       const shipLyY = 140;
       const shipLyZ = 1500;
-      uOriginSec.sx = floatToBigInt(Math.floor(shipLyX / CONFIG.SECTOR_SIZE_LY));
-      uOriginSec.sy = floatToBigInt(Math.floor(shipLyY / CONFIG.SECTOR_SIZE_LY));
-      uOriginSec.sz = floatToBigInt(Math.floor(shipLyZ / CONFIG.SECTOR_SIZE_LY));
-      uOriginEpoch++;
-      syncStarterOriginKm();
+      const tSx = floatToBigInt(Math.floor(shipLyX / CONFIG.SECTOR_SIZE_LY));
+      const tSy = floatToBigInt(Math.floor(shipLyY / CONFIG.SECTOR_SIZE_LY));
+      const tSz = floatToBigInt(Math.floor(shipLyZ / CONFIG.SECTOR_SIZE_LY));
+      rebaseUniverseOrigin(tSx - uOriginSec.sx, tSy - uOriginSec.sy, tSz - uOriginSec.sz);
       state.shipPosKm = {
         x: (shipLyX - Number(uOriginSec.sx) * CONFIG.SECTOR_SIZE_LY) * CONFIG.KM_PER_LY,
         y: (shipLyY - Number(uOriginSec.sy) * CONFIG.SECTOR_SIZE_LY) * CONFIG.KM_PER_LY,
@@ -6561,11 +6514,10 @@
       const shipLyX = 92000;
       const shipLyY = 66000;
       const shipLyZ = 84000;
-      uOriginSec.sx = floatToBigInt(Math.floor(shipLyX / CONFIG.SECTOR_SIZE_LY));
-      uOriginSec.sy = floatToBigInt(Math.floor(shipLyY / CONFIG.SECTOR_SIZE_LY));
-      uOriginSec.sz = floatToBigInt(Math.floor(shipLyZ / CONFIG.SECTOR_SIZE_LY));
-      uOriginEpoch++;
-      syncStarterOriginKm();
+      const tSx = floatToBigInt(Math.floor(shipLyX / CONFIG.SECTOR_SIZE_LY));
+      const tSy = floatToBigInt(Math.floor(shipLyY / CONFIG.SECTOR_SIZE_LY));
+      const tSz = floatToBigInt(Math.floor(shipLyZ / CONFIG.SECTOR_SIZE_LY));
+      rebaseUniverseOrigin(tSx - uOriginSec.sx, tSy - uOriginSec.sy, tSz - uOriginSec.sz);
       state.shipPosKm = {
         x: (shipLyX - Number(uOriginSec.sx) * CONFIG.SECTOR_SIZE_LY) * CONFIG.KM_PER_LY,
         y: (shipLyY - Number(uOriginSec.sy) * CONFIG.SECTOR_SIZE_LY) * CONFIG.KM_PER_LY,
@@ -6579,11 +6531,10 @@
       const shipLyX = 118000;
       const shipLyY = 1800;
       const shipLyZ = 62000;
-      uOriginSec.sx = floatToBigInt(Math.floor(shipLyX / CONFIG.SECTOR_SIZE_LY));
-      uOriginSec.sy = floatToBigInt(Math.floor(shipLyY / CONFIG.SECTOR_SIZE_LY));
-      uOriginSec.sz = floatToBigInt(Math.floor(shipLyZ / CONFIG.SECTOR_SIZE_LY));
-      uOriginEpoch++;
-      syncStarterOriginKm();
+      const tSx = floatToBigInt(Math.floor(shipLyX / CONFIG.SECTOR_SIZE_LY));
+      const tSy = floatToBigInt(Math.floor(shipLyY / CONFIG.SECTOR_SIZE_LY));
+      const tSz = floatToBigInt(Math.floor(shipLyZ / CONFIG.SECTOR_SIZE_LY));
+      rebaseUniverseOrigin(tSx - uOriginSec.sx, tSy - uOriginSec.sy, tSz - uOriginSec.sz);
       state.shipPosKm = {
         x: (shipLyX - Number(uOriginSec.sx) * CONFIG.SECTOR_SIZE_LY) * CONFIG.KM_PER_LY,
         y: (shipLyY - Number(uOriginSec.sy) * CONFIG.SECTOR_SIZE_LY) * CONFIG.KM_PER_LY,
@@ -8463,7 +8414,7 @@
         cosmicTiers[t].update(uOriginSec, shipRelLyX, shipRelLyY, shipRelLyZ, speedLyS, blurAngRad, curPxToRad, _forward);
       }
 
-      dustPoints.visible = logSpd < 7.5;
+      dustPoints.visible = logSpd < 7.5 && milkyWayMat.uniforms.uBandAlpha.value > 0.01;
 
       _topCandidates.sort((a, b) => b.flux - a.flux);
       const spriteCount = Math.min(CONFIG.NEARBY_GLOW_SPRITES, _topCandidates.length);
@@ -9052,6 +9003,14 @@
       const elapsed = clock.elapsedTime;
       stepSimulation(dt, elapsed, uiDt);
 
+      const showDome = milkyWayMat.uniforms.uGalDomeFade.value > 0.004;
+      milkyWayDome.visible = showDome;
+      if (showDome) {
+        renderer.setRenderTarget(milkyWayRT);
+        renderer.render(milkyWayScene, milkyWayCamera);
+        renderer.setRenderTarget(null);
+      }
+
       if (isSoftwareGl || !composer) {
         renderer.render(scene, camera);
       } else {
@@ -9072,6 +9031,10 @@
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      milkyWayRT.setSize(
+        Math.max(160, Math.round(w * mwResScale)),
+        Math.max(90, Math.round(h * mwResScale))
+      );
       if (composer) composer.setSize(w, h);
       if (bloomPass) bloomPass.resolution.set(w, h);
       const pxToRad = (2.0 * Math.tan(THREE.MathUtils.degToRad(camera.fov) * 0.5)) / Math.max(h, 1);
